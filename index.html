@@ -1,108 +1,152 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Face attendance test</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AAIS Attendance Kiosk</title>
 <style>
-body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f5f7;color:#222}
-header{background:#6b1523;color:#fff;padding:12px 18px;font-size:18px}
-main{max-width:1000px;margin:14px auto;padding:0 12px;display:grid;gap:12px}
-.card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.1)}
-h3{margin:0 0 8px;font-size:16px}
-button{background:#6b1523;color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;font-size:14px}
-button.s{background:#fff;color:#6b1523;border:1px solid #6b1523}button:disabled{opacity:.5;cursor:default}
-input[type=text]{padding:7px;border:1px solid #bbb;border-radius:6px}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.ok{color:#0a7a2f;font-weight:600}.bad{color:#b3261e;font-weight:600}.wait{color:#996600}
-#stage{position:relative;display:inline-block;background:#000}
-#vid{width:480px;max-width:100%;transform:scaleX(-1);display:block}
-#ov{position:absolute;left:0;top:0;width:100%;height:100%;transform:scaleX(-1)}
-table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}
-#big{font-size:22px;font-weight:700;min-height:30px}
-pre{background:#f0f0f0;padding:8px;border-radius:6px;white-space:pre-wrap;font-size:12px}
+:root{--p:#6b1523;--g:#2e7d32}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#1b1214;color:#fff;display:flex;flex-direction:column}
+header{padding:10px 18px;display:flex;justify-content:space-between;align-items:center;background:var(--p)}
+header b{font-size:20px}#clock{font-size:26px;font-variant-numeric:tabular-nums}
+main{flex:1;display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:center;padding:14px}
+#stage{position:relative;width:min(640px,92vw);background:#000;border-radius:14px;overflow:hidden;border:4px solid #444}
+#stage.ok{border-color:#43a047}#stage.bad{border-color:#e53935}
+video{width:100%;display:block;transform:scaleX(-1)}canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
+#side{width:min(420px,92vw)}
+#big{font-size:34px;font-weight:700;min-height:92px;line-height:1.2}#sub{font-size:18px;opacity:.85;min-height:48px}
+.ok{color:#81c784}.bad{color:#ef9a9a}.wait{color:#ffd54f}
+#recent{margin-top:14px;font-size:15px;max-height:32vh;overflow:auto}#recent div{padding:5px 0;border-bottom:1px solid #3a2a2e;display:flex;justify-content:space-between}
+footer{padding:6px 14px;font-size:12px;opacity:.7;display:flex;justify-content:space-between}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer}button.s{background:#3a2a2e}button:disabled{opacity:.5}
+input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;background:#fff;color:#111;width:100%;margin:5px 0}
+.panel{background:#2a1e21;border-radius:12px;padding:18px;width:min(520px,94vw)}
+.hide{display:none}label{display:block;margin-top:8px;font-size:14px;opacity:.9}
 </style></head><body>
-<header>Face attendance — feasibility test (nothing is saved or sent anywhere)</header>
-<main>
-<div class="card"><h3>1. Environment checks</h3><div id="env"></div>
-  <div class="row" style="margin-top:8px"><button onclick="T.checkEnv()">Re-check</button></div></div>
+<header><b id="title">Akshar Arbol · Staff Attendance</b><span id="clock"></span></header>
 
-<div class="card"><h3>2. Camera and models</h3>
-  <div class="row"><button id="bCam" onclick="T.startCam()">Start camera</button><button id="bMod" class="s" onclick="T.loadModels()">Load face models (~7 MB)</button><span id="st"></span></div>
-  <div id="stage" style="margin-top:10px"><video id="vid" autoplay muted playsinline></video><canvas id="ov"></canvas></div></div>
+<main id="setup" class="hide"><div class="panel"><h2 style="margin-top:0">Kiosk set-up</h2>
+  <label>Attendance server address (Apps Script “Kiosk API” web app URL)</label><input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec">
+  <label>Kiosk key</label><input id="sKey" type="password">
+  <label>Campus of this kiosk</label><select id="sCampus"><option>ECR</option><option>TNG</option></select>
+  <label>Kiosk name</label><input id="sName" placeholder="e.g. ECR Main Gate">
+  <div style="margin-top:12px"><button onclick="K.saveSetup()">Save and start</button> <button class="s" onclick="K.cancelSetup()">Cancel</button></div><div id="sMsg" class="bad" style="margin-top:8px"></div></div></main>
 
-<div class="card"><h3>3. Enrol a person (take 3-5 captures, face the camera, slight angle changes)</h3>
-  <div class="row"><input id="nm" type="text" placeholder="Name / employee ID"><button id="bCap" onclick="T.capture()" disabled>Capture face</button><button class="s" onclick="T.clearAll()">Clear everyone</button><span id="capInfo"></span></div>
-  <div style="margin-top:8px" id="enrolled"></div>
-  <div class="row" style="margin-top:6px"><button class="s" onclick="T.exportJson()">Export signatures (JSON)</button><button class="s" onclick="document.getElementById('imp').click()">Import</button><input id="imp" type="file" accept=".json" style="display:none" onchange="T.importJson(this)"></div></div>
-
-<div class="card"><h3>4. Recognise</h3>
-  <div class="row"><button id="bRun" onclick="T.toggleRun()" disabled>Start recognising</button>
-   <label>Strictness (lower = stricter): <input id="thr" type="range" min="0.30" max="0.70" step="0.01" value="0.50" oninput="T.thr()"> <b id="thrV">0.50</b></label></div>
-  <div id="big"></div><div id="fps" style="font-size:12px;color:#666"></div>
-  <h3 style="margin-top:10px">Punch log (this page only)</h3>
-  <table><thead><tr><th>Time</th><th>Name</th><th>Distance</th></tr></thead><tbody id="log"></tbody></table></div>
-
-<div class="card"><h3>5. Test report — copy and send this back</h3><button onclick="T.report()">Create report</button><pre id="rep"></pre></div>
+<main id="scan" class="hide">
+  <div id="stage"><video id="vid" autoplay muted playsinline></video><canvas id="ov"></canvas></div>
+  <div id="side"><div id="big" class="wait">Starting…</div><div id="sub"></div><div id="recent"></div></div>
 </main>
+
+<main id="enrol" class="hide"><div class="panel" id="enP1"><h2 style="margin-top:0">Enrol a face</h2>
+  <label>Enrolment PIN</label><input id="ePin" type="password" inputmode="numeric">
+  <button style="margin-top:8px" onclick="K.enUnlock()">Unlock</button> <button class="s" onclick="K.exitEnrol()">Back to scanning</button><div id="eMsg1" class="bad" style="margin-top:8px"></div></div>
+  <div class="panel hide" id="enP2"><h2 style="margin-top:0">Enrol a face</h2>
+  <label>Staff member</label><select id="eStaff"></select>
+  <div style="margin:10px 0">Face the camera with a neutral expression, then turn the head slightly left and right while it captures.</div>
+  <div id="stage2" style="position:relative;background:#000;border-radius:10px;overflow:hidden"><video id="vid2" autoplay muted playsinline style="width:100%;display:block;transform:scaleX(-1)"></video></div>
+  <div id="eProg" style="margin:10px 0;font-size:18px">Ready</div>
+  <button id="eGo" onclick="K.enStart()">Start capturing</button> <button class="s" onclick="K.exitEnrol()">Done</button><div id="eMsg2" style="margin-top:8px"></div></div></main>
+
+<footer><span id="foot"></span><span><a href="#" style="color:#ccc" onclick="K.openEnrol();return false">Enrol</a> · <a href="#" style="color:#ccc" onclick="K.openSetup();return false">Set-up</a></span></footer>
+
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
 <script>
-var T=(function(){
+var K=(function(){
   var MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
-  var $=function(i){return document.getElementById(i)}, people={}, running=false, matcher=null, lastPunch={}, REP={}, frames=0, t0=0, camOk=false, modOk=false;
+  var $=function(i){return document.getElementById(i)},CFG=JSON.parse(localStorage.getItem('aais_kiosk')||'{}'),ST={staff:[],settings:{threshold:.45,margin:.05,frames:3,cooldown:60}},stream=null,mode='',loopOn=false,cand=null,candN=0,cool={},busy=false,modelsOk=false,PIN='',ENR=false,LID=0,CFGT=null;
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-  function line(k,ok,txt){REP[k]=(ok===true?'PASS':ok===false?'FAIL':'INFO')+' '+txt; return '<div><span class="'+(ok===true?'ok':ok===false?'bad':'wait')+'">'+(ok===true?'✔':ok===false?'✘':'•')+'</span> '+esc(txt)+'</div>'}
-  function checkEnv(){
-    var h='', inFrame=false; try{inFrame=window.top!==window.self}catch(e){inFrame=true}
-    h+=line('secure',window.isSecureContext,'Secure context (https): '+window.isSecureContext);
-    h+=line('mediaDevices',!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia),'Camera API available: '+!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia));
-    h+=line('frame',null,'Running inside a frame: '+inFrame+(inFrame?' (Apps Script pages do this; the camera may be blocked here)':''));
-    h+=line('lib',!!window.faceapi,'Face library loaded: '+!!window.faceapi);
-    h+=line('host',null,'Page address: '+location.hostname);
-    h+=line('browser',null,navigator.userAgent);
-    if(navigator.permissions&&navigator.permissions.query){navigator.permissions.query({name:'camera'}).then(function(p){$('env').insertAdjacentHTML('beforeend',line('permission',null,'Camera permission: '+p.state))}).catch(function(){})}
-    if(navigator.mediaDevices&&navigator.mediaDevices.enumerateDevices){navigator.mediaDevices.enumerateDevices().then(function(d){var n=d.filter(function(x){return x.kind==='videoinput'}).length;$('env').insertAdjacentHTML('beforeend',line('cameras',n>0,'Cameras found: '+n))})}
-    $('env').innerHTML=h;
-  }
-  function st(t,c){$('st').className=c||'';$('st').textContent=t}
-  async function startCam(){
-    try{ var s=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false}); $('vid').srcObject=s; await $('vid').play(); camOk=true; REP.camera='PASS Camera started ('+$('vid').videoWidth+'x'+$('vid').videoHeight+')'; st('Camera is on','ok'); upd();
-    }catch(e){ camOk=false; REP.camera='FAIL Camera blocked: '+(e.name||'')+' '+(e.message||e); st('Camera blocked: '+(e.name||'')+' — '+(e.message||e),'bad') }
-  }
-  async function loadModels(){
-    if(!window.faceapi){st('Face library did not load (network / blocked)','bad');REP.models='FAIL library not loaded';return}
-    st('Loading models…','wait'); var a=Date.now();
-    try{ await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL); await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL); await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL);
-      modOk=true; REP.models='PASS Models loaded in '+((Date.now()-a)/1000).toFixed(1)+' s'; st('Models ready ('+((Date.now()-a)/1000).toFixed(1)+' s)','ok'); upd();
-    }catch(e){ modOk=false; REP.models='FAIL models: '+(e.message||e); st('Models failed: '+(e.message||e),'bad') }
-  }
-  function upd(){ $('bCap').disabled=!(camOk&&modOk); $('bRun').disabled=!(camOk&&modOk) }
-  var OPT=function(){return new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5})};
-  async function one(){ return faceapi.detectSingleFace($('vid'),OPT()).withFaceLandmarks().withFaceDescriptor() }
-  async function capture(){
-    var n=$('nm').value.trim(); if(!n){$('capInfo').textContent='Type a name first';return}
-    var r=await one(); if(!r){$('capInfo').innerHTML='<span class="bad">No face found — move closer / improve light</span>';return}
-    (people[n]=people[n]||[]).push(Array.from(r.descriptor)); build(); drawEnrolled(); $('capInfo').innerHTML='<span class="ok">Captured ('+people[n].length+')</span>';
-  }
-  function build(){ var ls=Object.keys(people).map(function(n){return new faceapi.LabeledFaceDescriptors(n,people[n].map(function(a){return new Float32Array(a)}))}); matcher=ls.length?new faceapi.FaceMatcher(ls,parseFloat($('thr').value)):null }
-  function drawEnrolled(){ $('enrolled').innerHTML=Object.keys(people).map(function(n){return '<span style="display:inline-block;background:#eef3fb;border-radius:12px;padding:3px 10px;margin:2px">'+esc(n)+' · '+people[n].length+' captures</span>'}).join('')||'<span style="color:#888">Nobody enrolled yet</span>' }
-  function clearAll(){people={};matcher=null;lastPunch={};drawEnrolled()}
-  function thr(){ $('thrV').textContent=parseFloat($('thr').value).toFixed(2); build() }
-  function exportJson(){ var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(people)],{type:'application/json'})); a.download='face_signatures_TEST.json'; a.click() }
-  function importJson(inp){ var f=inp.files[0]; if(!f)return; var r=new FileReader(); r.onload=function(){try{people=JSON.parse(r.result);build();drawEnrolled()}catch(e){alert('Not a valid file')}}; r.readAsText(f) }
-  function toggleRun(){ running=!running; $('bRun').textContent=running?'Stop':'Start recognising'; if(running){frames=0;t0=Date.now();loop()} else $('big').textContent='' }
-  async function loop(){
-    if(!running) return; var v=$('vid'), cv=$('ov'); cv.width=v.videoWidth; cv.height=v.videoHeight; var cx=cv.getContext('2d'); cx.clearRect(0,0,cv.width,cv.height);
+  function show(id){['setup','scan','enrol'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
+  function api(o){o.key=CFG.key;return fetch(CFG.url,{method:'POST',body:JSON.stringify(o)}).then(function(r){return r.json()})}
+  function tick(){var d=new Date();$('clock').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})+'  ·  '+d.toLocaleDateString([],{weekday:'short',day:'2-digit',month:'short'})}
+  setInterval(tick,1000);tick();
+  function setBig(t,c,s){$('big').className=c||'';$('big').textContent=t;$('sub').textContent=s||''}
+  function openSetup(){$('sUrl').value=CFG.url||'';$('sKey').value=CFG.key||'';$('sCampus').value=CFG.campus||'ECR';$('sName').value=CFG.name||'';stopLoop();show('setup')}
+  function cancelSetup(){CFG.url?start():0}
+  function saveSetup(){var u=$('sUrl').value.trim(),k=$('sKey').value.trim();if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)&&!/^https:\/\/script\.google\.com\/a\/.+\/exec/.test(u)){$('sMsg').textContent='Enter the full “…/exec” address.';return}if(!k){$('sMsg').textContent='Enter the kiosk key.';return}
+    CFG={url:u,key:k,campus:$('sCampus').value,name:$('sName').value.trim()||$('sCampus').value+' kiosk'};localStorage.setItem('aais_kiosk',JSON.stringify(CFG));start()}
+  async function camera(el){ if(stream){el.srcObject=stream;return} stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false}); el.srcObject=stream; await el.play() }
+  async function models(){ if(modelsOk)return; setBig('Loading face models…','wait'); await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL);await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL);await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL);modelsOk=true }
+  async function loadCfg(){ var r=await api({action:'config'}); if(!r.ok)throw new Error(r.error||'Server refused'); ST=r; }
+  async function start(){
+    if(!CFG.url){openSetup();return}
+    show('scan');$('title').textContent='Akshar Arbol · Staff Attendance · '+(CFG.campus||'');$('foot').textContent=CFG.name||'';mode='scan';
     try{
-      var rs=await faceapi.detectAllFaces(v,OPT()).withFaceLandmarks().withFaceDescriptors(); frames++; $('fps').textContent=(frames/((Date.now()-t0)/1000)).toFixed(1)+' scans / second · faces in view: '+rs.length;
-      if(!rs.length){$('big').textContent='No face'}
-      rs.forEach(function(r){ var m=matcher?matcher.findBestMatch(r.descriptor):null, name=m&&m.label!=='unknown'?m.label:'Unknown', d=m?m.distance:0; var b=r.detection.box;
-        cx.strokeStyle=name==='Unknown'?'#e53935':'#2e9e4f'; cx.lineWidth=3; cx.strokeRect(b.x,b.y,b.width,b.height);
-        $('big').innerHTML=name==='Unknown'?'<span class="bad">Unknown face</span>'+(m?' (closest distance '+d.toFixed(2)+')':' (enrol someone first)'):'<span class="ok">'+esc(name)+'</span> · distance '+d.toFixed(2);
-        if(name!=='Unknown'&&(!lastPunch[name]||Date.now()-lastPunch[name]>10000)){ lastPunch[name]=Date.now(); $('log').insertAdjacentHTML('afterbegin','<tr><td>'+new Date().toLocaleTimeString()+'</td><td>'+esc(name)+'</td><td>'+d.toFixed(2)+'</td></tr>') } });
-    }catch(e){ $('big').innerHTML='<span class="bad">'+esc(e.message||e)+'</span>' }
-    setTimeout(loop,120);
+      setBig('Starting camera…','wait'); await camera($('vid')); await models(); setBig('Loading staff…','wait'); await loadCfg();
+      $('foot').textContent=(CFG.name||'')+' · '+ST.staff.length+' faces enrolled'; setBig('Look at the camera','wait','Stand about an arm’s length away'); loopOn=true; var my=++LID; loop(my); clearInterval(CFGT); CFGT=setInterval(function(){if(mode==='scan')loadCfg().catch(function(){})},600000);
+    }catch(e){ setBig('Cannot start','bad',(e&&e.name==='NotAllowedError')?'Camera blocked — allow the camera for this page.':(e&&e.message)||String(e)) }
   }
-  function report(){ checkEnvSilent(); $('rep').textContent=Object.keys(REP).map(function(k){return k+': '+REP[k]}).join('\n')+'\nenrolled: '+Object.keys(people).map(function(n){return n+'('+people[n].length+')'}).join(', ')+'\nscans/sec: '+$('fps').textContent+'\nlog rows: '+document.querySelectorAll('#log tr').length }
-  function checkEnvSilent(){}
-  window.addEventListener('load',function(){checkEnv();drawEnrolled()});
-  return {checkEnv:checkEnv,startCam:startCam,loadModels:loadModels,capture:capture,clearAll:clearAll,thr:thr,exportJson:exportJson,importJson:importJson,toggleRun:toggleRun,report:report};
+  function stopLoop(){loopOn=false;LID++}
+  var OPT=function(){return new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5})};
+  function match(desc){
+    var best={id:null,d:9,name:''},second=9;
+    ST.staff.forEach(function(s){var d=9;s.sigs.forEach(function(sg){var x=faceapi.euclideanDistance(desc,sg);if(x<d)d=x});
+      if(d<best.d){second=best.d;best={id:s.id,d:d,name:s.name,campus:s.campus}}else if(d<second)second=d});
+    return {best:best,gap:second-best.d};
+  }
+  async function loop(id){
+    if(!loopOn||mode!=='scan'||id!==LID)return;var v=$('vid'),cv=$('ov');
+    try{
+      if(!busy){
+        cv.width=v.videoWidth;cv.height=v.videoHeight;var cx=cv.getContext('2d');cx.clearRect(0,0,cv.width,cv.height);
+        var rs=await faceapi.detectAllFaces(v,OPT()).withFaceLandmarks().withFaceDescriptors();
+        rs=rs.filter(function(r){return r.detection.box.width>=cv.width*.2}).sort(function(a,b){return b.detection.box.width-a.detection.box.width});
+        if(!rs.length){cand=null;candN=0;if(!$('big').dataset.hold)setBig('Look at the camera','wait','Stand about an arm’s length away')}
+        else{
+          var r=rs[0],b=r.detection.box,m=ST.staff.length?match(r.descriptor):null,S=ST.settings,ok=m&&m.best.d<=S.threshold&&(ST.staff.length<2||m.gap>=S.margin);
+          cx.strokeStyle=ok?'#43a047':'#ffb300';cx.lineWidth=4;cx.strokeRect(b.x,b.y,b.width,b.height);
+          if(ok){ if(cand===m.best.id)candN++;else{cand=m.best.id;candN=1}
+            if(!$('big').dataset.hold)setBig('Hold still…','wait','');
+            if(candN>=S.frames){ await punch(m.best) } }
+          else{ cand=null;candN=0;if(!$('big').dataset.hold)setBig(m&&m.best.d<9?'Not recognised':'Look at the camera','wait','Move closer, face the camera, or ask the administrator to enrol you') }
+        }
+      }
+    }catch(e){}
+    setTimeout(function(){loop(id)},90);
+  }
+  function hold(t){$('big').dataset.hold='1';setTimeout(function(){delete $('big').dataset.hold;$('stage').className=''},t)}
+  async function punch(p){
+    var now=Date.now();if(cool[p.id]&&now-cool[p.id]<ST.settings.cooldown*1000){setBig('Already recorded ✔','ok',p.name);hold(2500);cand=null;candN=0;return}
+    busy=true;
+    try{
+      var r=await api({action:'punch',staffId:p.id,campus:CFG.campus,kiosk:CFG.name,distance:Math.round(p.d*1000)/1000});
+      if(r.ok){cool[p.id]=Date.now();$('stage').className='ok';
+        setBig((r.duplicate?'Already recorded ':'Welcome ')+r.name,'ok',(r.duplicate?'at '+r.time:'Recorded '+r.time+(r.count===1?(r.late?' — marked late':' — on time'):' — thank you')));
+        $('recent').insertAdjacentHTML('afterbegin','<div><span>'+esc(r.name)+'</span><span>'+esc(r.time)+(r.late&&r.count===1?' · late':'')+'</span></div>');}
+      else{$('stage').className='bad';setBig('Not recorded','bad',r.error||'Server error')}
+    }catch(e){$('stage').className='bad';setBig('No connection','bad','Check the internet and try again')}
+    hold(3500);cand=null;candN=0;await new Promise(function(x){setTimeout(x,1200)});busy=false;
+  }
+  /* ---------- enrol ---------- */
+  function openEnrol(){stopLoop();mode='enrol';$('ePin').value='';$('eMsg1').textContent='';$('enP1').classList.remove('hide');$('enP2').classList.add('hide');show('enrol')}
+  function exitEnrol(){if(stream&&$('vid2').srcObject){$('vid2').srcObject=null}start()}
+  async function enUnlock(){
+    PIN=$('ePin').value.trim();if(!PIN)return;$('eMsg1').textContent='Checking…';
+    try{var r=await api({action:'staffList'});if(!r.ok)throw new Error(r.error);
+      $('eStaff').innerHTML=r.staff.sort(function(a,b){return a.name.localeCompare(b.name)}).map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+' ('+esc(s.campus)+')'+(s.enrolled?' ✔':'')+'</option>'}).join('');
+      $('enP1').classList.add('hide');$('enP2').classList.remove('hide');await camera($('vid2'));await models();$('eProg').textContent='Ready'; // PIN is verified by the server when saving
+    }catch(e){$('eMsg1').textContent=(e&&e.message)||'Could not start'}
+  }
+  async function enStart(){
+    if(ENR)return;ENR=true;$('eGo').disabled=true;$('eMsg2').textContent='';var caps=[],tries=0,v=$('vid2');
+    try{
+      while(caps.length<6&&tries<80){tries++;
+        var r=await faceapi.detectSingleFace(v,OPT()).withFaceLandmarks().withFaceDescriptor();
+        if(r&&r.detection.score>.7&&r.detection.box.width>=v.videoWidth*.22){
+          var d=Array.from(r.descriptor),close=caps.some(function(c){return faceapi.euclideanDistance(Float32Array.from(c),r.descriptor)<.08});
+          if(!close){caps.push(d);$('eProg').textContent='Captured '+caps.length+' of 6'+(caps.length<6?' — turn your head slightly':'')}
+        }else $('eProg').textContent='Captured '+caps.length+' of 6 — face the camera';
+        await new Promise(function(x){setTimeout(x,450)});
+      }
+      if(caps.length<3){$('eMsg2').className='bad';$('eMsg2').textContent='Could not capture enough clear images. Improve the lighting and try again.';return}
+      // does this face already belong to somebody else?
+      var id=$('eStaff').value,clash=null;try{await loadCfg()}catch(e){}
+      ST.staff.forEach(function(s){if(s.id!==id)s.sigs.forEach(function(sg){caps.forEach(function(c){if(faceapi.euclideanDistance(Float32Array.from(c),sg)<.38)clash=s.name})})});
+      if(clash&&!confirm('This face looks very similar to '+clash+'. Save anyway?'))return;
+      var res=await api({action:'enrol',pin:PIN,staffId:id,captures:caps,by:CFG.name});
+      if(res.ok){$('eMsg2').className='ok';$('eMsg2').textContent='Saved ✔ ('+res.count+' images). Choose the next person or press Done.';$('eProg').textContent='Ready'}
+      else{$('eMsg2').className='bad';$('eMsg2').textContent=res.error||'Not saved'}
+    }catch(e){$('eMsg2').className='bad';$('eMsg2').textContent=(e&&e.message)||'Error'}
+    finally{ENR=false;$('eGo').disabled=false}
+  }
+  window.addEventListener('load',function(){ if(!navigator.mediaDevices){setBig('Camera not available on this page (needs https)','bad');}
+    if(CFG.url)start();else openSetup() });
+  return {saveSetup:saveSetup,openSetup:openSetup,cancelSetup:cancelSetup,openEnrol:openEnrol,exitEnrol:exitEnrol,enUnlock:enUnlock,enStart:enStart};
 })();
 </script></body></html>
