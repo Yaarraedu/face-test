@@ -124,13 +124,13 @@ var K=(function(){
     }catch(e){$('eMsg1').textContent=(e&&e.message)||'Could not start'}
   }
   async function enStart(){
-    if(ENR)return;ENR=true;$('eGo').disabled=true;$('eMsg2').textContent='';var caps=[],tries=0,v=$('vid2');
+    if(ENR)return;ENR=true;$('eGo').disabled=true;$('eMsg2').textContent='';$('eProg').textContent='Capturing… look at the camera';var caps=[],tries=0,v=$('vid2');
     try{
-      while(caps.length<6&&tries<80){tries++;
+      while(caps.length<6&&tries<60){tries++;
         var r=await faceapi.detectSingleFace(v,OPT()).withFaceLandmarks().withFaceDescriptor();
         if(r&&r.detection.score>.7&&r.detection.box.width>=v.videoWidth*.22){
-          var d=Array.from(r.descriptor),close=caps.some(function(c){return faceapi.euclideanDistance(Float32Array.from(c),r.descriptor)<.08});
-          if(!close){caps.push(d);$('eProg').textContent='Captured '+caps.length+' of 6'+(caps.length<6?' — turn your head slightly':'')}
+          var d=Array.from(r.descriptor),close=caps.some(function(c){return faceapi.euclideanDistance(Float32Array.from(c),r.descriptor)<.02});
+          if(!close||tries>12){caps.push(d);$('eProg').textContent='Captured '+caps.length+' of 6'+(caps.length<6?' — turn your head slightly':'')}
         }else $('eProg').textContent='Captured '+caps.length+' of 6 — face the camera';
         await new Promise(function(x){setTimeout(x,450)});
       }
