@@ -13,7 +13,6 @@ video{width:100%;display:block;transform:scaleX(-1)}canvas{position:absolute;ins
 #side{width:min(420px,92vw)}
 #big{font-size:34px;font-weight:700;min-height:92px;line-height:1.2}#sub{font-size:18px;opacity:.85;min-height:48px}
 .ok{color:#81c784}.bad{color:#ef9a9a}.wait{color:#ffd54f}
-#recent{margin-top:14px;font-size:15px;max-height:32vh;overflow:auto}#recent div{padding:5px 0;border-bottom:1px solid #3a2a2e;display:flex;justify-content:space-between}
 footer{padding:6px 14px;font-size:12px;opacity:.7;display:flex;justify-content:space-between}
 button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer}button.s{background:#3a2a2e}button:disabled{opacity:.5}
 input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;background:#fff;color:#111;width:100%;margin:5px 0}
@@ -31,7 +30,7 @@ input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;
 
 <main id="scan" class="hide">
   <div id="stage"><video id="vid" autoplay muted playsinline></video><canvas id="ov"></canvas></div>
-  <div id="side"><div id="big" class="wait">Starting…</div><div id="sub"></div><div id="recent"></div></div>
+  <div id="side"><div id="big" class="wait">Starting…</div><div id="sub"></div></div>
 </main>
 
 <main id="enrol" class="hide"><div class="panel" id="enP1"><h2 style="margin-top:0">Enrol a face</h2>
@@ -102,16 +101,26 @@ var K=(function(){
   }
   function hold(t){$('big').dataset.hold='1';setTimeout(function(){delete $('big').dataset.hold;$('stage').className=''},t)}
   async function punch(p){
-    var now=Date.now();if(cool[p.id]&&now-cool[p.id]<ST.settings.cooldown*1000){setBig('Already recorded ✔','ok',p.name);hold(2500);cand=null;candN=0;return}
+    var c=cool[p.id];if(c&&Date.now()-c.t<ST.settings.cooldown*1000){showRes(c.r,true);cand=null;candN=0;return}
     busy=true;
     try{
       var r=await api({action:'punch',staffId:p.id,campus:CFG.campus,kiosk:CFG.name,distance:Math.round(p.d*1000)/1000});
-      if(r.ok){cool[p.id]=Date.now();$('stage').className='ok';
-        setBig((r.duplicate?'Already recorded ':'Welcome ')+r.name,'ok',(r.duplicate?'at '+r.time:'Recorded '+r.time+(r.count===1?(r.late?' — marked late':' — on time'):' — thank you')));
-        $('recent').insertAdjacentHTML('afterbegin','<div><span>'+esc(r.name)+'</span><span>'+esc(r.time)+(r.late&&r.count===1?' · late':'')+'</span></div>');}
+      if(r.ok){cool[p.id]={t:Date.now(),r:r};showRes(r,false)}
       else{$('stage').className='bad';setBig('Not recorded','bad',r.error||'Server error')}
     }catch(e){$('stage').className='bad';setBig('No connection','bad','Check the internet and try again')}
     hold(3500);cand=null;candN=0;await new Promise(function(x){setTimeout(x,1200)});busy=false;
+  }
+  function hm(h){var m=Math.round(h*60);return Math.floor(m/60)+'h '+('0'+(m%60)).slice(-2)+'m'}
+  function showRes(r,again){
+    $('stage').className='ok';
+    if(r.type==='IN'){
+      if(r.duplicate||again)setBig('Already checked IN','ok',r.name+' · '+r.time+' · check-out is recorded on your next scan later in the day');
+      else{setBig('Check-IN · '+r.name,'ok','Recorded '+r.time+(r.late?' — marked late':' — on time'));}
+    }else{
+      if(r.duplicate||again)setBig('Already checked OUT','ok',r.name+' · '+r.time+(r.first?' · in at '+r.first:''));
+      else{setBig('Check-OUT · '+r.name,'ok','Recorded '+r.time+(r.hours!=null?' · worked '+hm(r.hours)+(r.short?' — less than the minimum hours':''):''));}
+    }
+    hold(3500);
   }
   /* ---------- enrol ---------- */
   function openEnrol(){stopLoop();mode='enrol';$('ePin').value='';$('eMsg1').textContent='';$('enP1').classList.remove('hide');$('enP2').classList.add('hide');show('enrol')}
