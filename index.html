@@ -38,6 +38,7 @@ input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;
   <button style="margin-top:8px" onclick="K.enUnlock()">Unlock</button> <button class="s" onclick="K.exitEnrol()">Back to scanning</button><div id="eMsg1" class="bad" style="margin-top:8px"></div></div>
   <div class="panel hide" id="enP2"><h2 style="margin-top:0">Enrol a face</h2>
   <label>Staff member</label><select id="eStaff"></select>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="eAdd" checked style="width:auto;margin:0"> Add to this person’s existing images (tick when re-enrolling in different light or with / without glasses)</label>
   <div style="margin:10px 0">Face the camera with a neutral expression, then turn the head slightly left and right while it captures.</div>
   <div id="stage2" style="position:relative;background:#000;border-radius:10px;overflow:hidden"><video id="vid2" autoplay muted playsinline style="width:100%;display:block;transform:scaleX(-1)"></video></div>
   <div id="eProg" style="margin:10px 0;font-size:18px">Ready</div>
@@ -49,7 +50,7 @@ input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;
 <script>
 var K=(function(){
   var MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
-  var $=function(i){return document.getElementById(i)},CFG=JSON.parse(localStorage.getItem('aais_kiosk')||'{}'),ST={staff:[],settings:{threshold:.45,margin:.05,frames:3,cooldown:60}},stream=null,mode='',loopOn=false,cand=null,candN=0,cool={},busy=false,modelsOk=false,PIN='',ENR=false,LID=0,CFGT=null;
+  var $=function(i){return document.getElementById(i)},CFG=JSON.parse(localStorage.getItem('aais_kiosk')||'{}'),ST={staff:[],settings:{threshold:.45,margin:.05,frames:3,cooldown:60}},stream=null,mode='',loopOn=false,cand=null,candN=0,cool={},busy=false,modelsOk=false,PIN='',ENR=false,LID=0,CFGT=null,DBG=false;
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function show(id){['setup','scan','enrol'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
   function api(o){o.key=CFG.key;return fetch(CFG.url,{method:'POST',body:JSON.stringify(o)}).then(function(r){return r.json()})}
@@ -93,7 +94,7 @@ var K=(function(){
           if(ok){ if(cand===m.best.id)candN++;else{cand=m.best.id;candN=1}
             if(!$('big').dataset.hold)setBig('Hold still…','wait','');
             if(candN>=S.frames){ await punch(m.best) } }
-          else{ cand=null;candN=0;if(!$('big').dataset.hold)setBig(m&&m.best.d<9?'Not recognised':'Look at the camera','wait','Move closer, face the camera, or ask the administrator to enrol you') }
+          else{ cand=null;candN=0;if(!$('big').dataset.hold)setBig(m&&m.best.d<9?'Not recognised':'Look at the camera','wait',(DBG&&m?'closest '+m.best.d.toFixed(2)+' · gap '+(m.gap<9?m.gap.toFixed(2):'-')+' · needs ≤ '+S.threshold+' and gap ≥ '+S.margin:'Move closer, face the camera, or ask the administrator to enrol you')) }
         }
       }
     }catch(e){}
@@ -148,12 +149,13 @@ var K=(function(){
       var id=$('eStaff').value,clash=null;try{await loadCfg()}catch(e){}
       ST.staff.forEach(function(s){if(s.id!==id)s.sigs.forEach(function(sg){caps.forEach(function(c){if(faceapi.euclideanDistance(Float32Array.from(c),sg)<.38)clash=s.name})})});
       if(clash&&!confirm('This face looks very similar to '+clash+'. Save anyway?'))return;
-      var res=await api({action:'enrol',pin:PIN,staffId:id,captures:caps,by:CFG.name});
+      var res=await api({action:'enrol',pin:PIN,staffId:id,captures:caps,by:CFG.name,append:$('eAdd').checked});
       if(res.ok){$('eMsg2').className='ok';$('eMsg2').textContent='Saved ✔ ('+res.count+' images). Choose the next person or press Done.';$('eProg').textContent='Ready'}
       else{$('eMsg2').className='bad';$('eMsg2').textContent=res.error||'Not saved'}
     }catch(e){$('eMsg2').className='bad';$('eMsg2').textContent=(e&&e.message)||'Error'}
     finally{ENR=false;$('eGo').disabled=false}
   }
+  document.addEventListener('keydown',function(e){if(e.key==='d'||e.key==='D'){if(document.activeElement&&/INPUT|SELECT/.test(document.activeElement.tagName))return;DBG=!DBG}});
   window.addEventListener('load',function(){ if(!navigator.mediaDevices){setBig('Camera not available on this page (needs https)','bad');}
     if(CFG.url)start();else openSetup() });
   return {saveSetup:saveSetup,openSetup:openSetup,cancelSetup:cancelSetup,openEnrol:openEnrol,exitEnrol:exitEnrol,enUnlock:enUnlock,enStart:enStart};
