@@ -50,7 +50,7 @@ input,select{padding:9px;font-size:16px;border-radius:8px;border:1px solid #666;
 <script>
 var K=(function(){
   var MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
-  var $=function(i){return document.getElementById(i)},CFG=JSON.parse(localStorage.getItem('aais_kiosk')||'{}'),ST={staff:[],settings:{threshold:.45,margin:.05,frames:3,cooldown:60}},stream=null,mode='',loopOn=false,cand=null,candN=0,cool={},busy=false,modelsOk=false,PIN='',ENR=false,LID=0,CFGT=null,DBG=false;
+  var $=function(i){return document.getElementById(i)},CFG=JSON.parse(localStorage.getItem('aais_kiosk')||'{}'),ST={staff:[],settings:{threshold:.45,margin:.05,frames:3,cooldown:60}},stream=null,mode='',loopOn=false,cand=null,candN=0,cool={},busy=false,modelsOk=false,PIN='',ENR=false,LID=0,CFGT=null,DBG=false,BUF=[];
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function show(id){['setup','scan','enrol'].forEach(function(x){$(x).classList.toggle('hide',x!==id)})}
   function api(o){o.key=CFG.key;return fetch(CFG.url,{method:'POST',body:JSON.stringify(o)}).then(function(r){return r.json()})}
@@ -61,7 +61,7 @@ var K=(function(){
   function cancelSetup(){CFG.url?start():0}
   function saveSetup(){var u=$('sUrl').value.trim(),k=$('sKey').value.trim();if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)&&!/^https:\/\/script\.google\.com\/a\/.+\/exec/.test(u)){$('sMsg').textContent='Enter the full “…/exec” address.';return}if(!k){$('sMsg').textContent='Enter the kiosk key.';return}
     CFG={url:u,key:k,campus:$('sCampus').value,name:$('sName').value.trim()||$('sCampus').value+' kiosk'};localStorage.setItem('aais_kiosk',JSON.stringify(CFG));start()}
-  async function camera(el){ if(stream){el.srcObject=stream;return} stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false}); el.srcObject=stream; await el.play() }
+  async function camera(el){ if(stream){el.srcObject=stream;try{await el.play()}catch(e){}return} stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false}); el.srcObject=stream; await el.play() }
   async function models(){ if(modelsOk)return; setBig('Loading face models…','wait'); await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL);await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL);await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL);modelsOk=true }
   async function loadCfg(){ var r=await api({action:'config'}); if(!r.ok)throw new Error(r.error||'Server refused'); ST=r; }
   async function start(){
@@ -74,6 +74,7 @@ var K=(function(){
   }
   function stopLoop(){loopOn=false;LID++}
   var OPT=function(){return new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5})};
+  function meanDesc(a){var o=new Float32Array(128);a.forEach(function(d){for(var i=0;i<128;i++)o[i]+=d[i]/a.length});return o}
   function match(desc){
     var best={id:null,d:9,name:''},second=9;
     ST.staff.forEach(function(s){var d=9;s.sigs.forEach(function(sg){var x=faceapi.euclideanDistance(desc,sg);if(x<d)d=x});
@@ -87,14 +88,16 @@ var K=(function(){
         cv.width=v.videoWidth;cv.height=v.videoHeight;var cx=cv.getContext('2d');cx.clearRect(0,0,cv.width,cv.height);
         var rs=await faceapi.detectAllFaces(v,OPT()).withFaceLandmarks().withFaceDescriptors();
         rs=rs.filter(function(r){return r.detection.box.width>=cv.width*.2}).sort(function(a,b){return b.detection.box.width-a.detection.box.width});
-        if(!rs.length){cand=null;candN=0;if(!$('big').dataset.hold)setBig('Look at the camera','wait','Stand about an arm’s length away')}
+        if(!rs.length){cand=null;candN=0;BUF=[];if(!$('big').dataset.hold)setBig('Look at the camera','wait','Stand about an arm’s length away')}
         else{
-          var r=rs[0],b=r.detection.box,m=ST.staff.length?match(r.descriptor):null,S=ST.settings,ok=m&&m.best.d<=S.threshold&&(ST.staff.length<2||m.gap>=S.margin);
+          var r=rs[0],b=r.detection.box,S=ST.settings;
+          BUF.push(Array.from(r.descriptor)); if(BUF.length>S.frames)BUF.shift();
+          var m=null,ok=false;
+          if(ST.staff.length&&BUF.length>=S.frames){ m=match(meanDesc(BUF)); ok=m.best.d<=S.threshold&&(ST.staff.length<2||m.gap>=S.margin) }
           cx.strokeStyle=ok?'#43a047':'#ffb300';cx.lineWidth=4;cx.strokeRect(b.x,b.y,b.width,b.height);
-          if(ok){ if(cand===m.best.id)candN++;else{cand=m.best.id;candN=1}
-            if(!$('big').dataset.hold)setBig('Hold still…','wait','');
-            if(candN>=S.frames){ await punch(m.best) } }
-          else{ cand=null;candN=0;if(!$('big').dataset.hold)setBig(m&&m.best.d<9?'Not recognised':'Look at the camera','wait',(DBG&&m?'closest '+m.best.d.toFixed(2)+' · gap '+(m.gap<9?m.gap.toFixed(2):'-')+' · needs ≤ '+S.threshold+' and gap ≥ '+S.margin:'Move closer, face the camera, or ask the administrator to enrol you')) }
+          if(ok){ cand=m.best.id; if(!$('big').dataset.hold)setBig('Hold still…','wait',''); BUF=[]; await punch(m.best) }
+          else if(BUF.length<S.frames){ if(!$('big').dataset.hold)setBig('Hold still…','wait','') }
+          else{ cand=null;if(!$('big').dataset.hold)setBig(m&&m.best.d<9?'Not recognised':'Look at the camera','wait',(DBG&&m?'closest '+m.best.d.toFixed(2)+' · gap '+(m.gap<9?m.gap.toFixed(2):'-')+' · needs ≤ '+S.threshold+' and gap ≥ '+S.margin:'Move closer, face the camera, or ask the administrator to enrol you')) }
         }
       }
     }catch(e){}
@@ -134,14 +137,14 @@ var K=(function(){
     }catch(e){$('eMsg1').textContent=(e&&e.message)||'Could not start'}
   }
   async function enStart(){
-    if(ENR)return;ENR=true;$('eGo').disabled=true;$('eMsg2').textContent='';$('eProg').textContent='Capturing… look at the camera';var caps=[],tries=0,v=$('vid2');
+    if(ENR)return;ENR=true;$('eGo').disabled=true;$('eMsg2').textContent='';$('eProg').textContent='Capturing… look at the camera';var caps=[],tries=0,t0=Date.now(),v=$('vid2');
     try{
-      while(caps.length<6&&tries<60){tries++;
+      while(caps.length<8&&Date.now()-t0<60000){tries++;
         var r=await faceapi.detectSingleFace(v,OPT()).withFaceLandmarks().withFaceDescriptor();
         if(r&&r.detection.score>.7&&r.detection.box.width>=v.videoWidth*.22){
           var d=Array.from(r.descriptor),close=caps.some(function(c){return faceapi.euclideanDistance(Float32Array.from(c),r.descriptor)<.02});
-          if(!close||tries>12){caps.push(d);$('eProg').textContent='Captured '+caps.length+' of 6'+(caps.length<6?' — turn your head slightly':'')}
-        }else $('eProg').textContent='Captured '+caps.length+' of 6 — face the camera';
+          if(!close||Date.now()-t0>9000){caps.push(d);$('eProg').textContent='Captured '+caps.length+' of 8'+(caps.length<8?' — turn your head slightly':'')}
+        }else $('eProg').textContent='Captured '+caps.length+' of 8 — face the camera';
         await new Promise(function(x){setTimeout(x,450)});
       }
       if(caps.length<3){$('eMsg2').className='bad';$('eMsg2').textContent='Could not capture enough clear images. Improve the lighting and try again.';return}
